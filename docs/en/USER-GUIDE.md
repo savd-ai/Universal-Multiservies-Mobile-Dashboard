@@ -94,8 +94,9 @@ docker run -p 3000:3000 --env-file .env -v savd-data:/app/data savd-ads
 **Signing in afterwards:**
 
 1. Enter your **Email** and **Password** and click **Sign in**. After 5 wrong passwords the account is locked for 15 minutes.
-2. If two-factor authentication is on (Step 27), the page asks for **One more step**: enter the 6-digit **Code** from your authenticator app, or one of your recovery codes, and click **Verify**. This step also follows **Sign in with Google**.
-3. **Sign in with Google** appears when the administrator has configured Google sign-in (`AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET`). It works for people who were invited, and for verified Google accounts of the domains in `AUTH_GOOGLE_ALLOWED_DOMAINS` (they join as agency members).
+2. If two-factor authentication is on (Step 27), the page asks for **One more step**: enter the 6-digit **Code** from your authenticator app, or one of your recovery codes, and click **Verify**. This step also follows Google sign-in.
+3. **Continue with Google** appears at the top of the page when the administrator has configured Google sign-in (`AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET`); email and password stay available below it (**or with email**). It works for people who were invited, and for verified Google accounts of the domains in `AUTH_GOOGLE_ALLOWED_DOMAINS` (they join as agency members).
+4. After you have signed in with Google once, the browser remembers that Google account and the button reads **Continue as** *your email*: one click signs you in, without Google's account picker, as long as you are still signed in to that Google account. To use a different Google account, click **Use another Google account** below the button (this also makes the browser forget the remembered one).
 
 Nobody can create an account on their own: an admin invites them (Step 25). A session lasts up to 7 days and ends after 24 hours without activity; **Sign out** is in the user menu (Step 3).
 

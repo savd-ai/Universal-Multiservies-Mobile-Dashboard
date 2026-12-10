@@ -179,7 +179,7 @@ A notebook-style query builder: choose a source (Google Ads, blended data from e
   | Client admin | Their client's accounts | Edit their dashboards, rules, alerts and plans; simulated actions; AI; their display preferences; invite their own team |
   | Client viewer | Their client's accounts | Read everything, Ask AI and AI studio; no changes |
 
-- **Sign-in:** email and password; optional two-factor authentication with an authenticator app (TOTP) and recovery codes, which can be required for agency roles or for everyone; optional **Sign in with Google** for invited people and for the agency's own Google domain. People join through one-time invite links that an admin copies to them; password resets work the same way (the application sends no email).
+- **Sign-in:** email and password; optional two-factor authentication with an authenticator app (TOTP) and recovery codes, which can be required for agency roles or for everyone; optional one-click **Continue with Google** (the browser remembers the Google account, so the next sign-in skips Google's account picker) for invited people and for the agency's own Google domain. People join through one-time invite links that an admin copies to them; password resets work the same way (the application sends no email).
 - **Isolation:** the server checks the role and the account on every request. A client's user can't list, open or save anything for another client's accounts (a direct request for one is refused), and the menus only offer what the role allows.
 
 ![Inviting someone](../images/33-nguoi-dung.png)

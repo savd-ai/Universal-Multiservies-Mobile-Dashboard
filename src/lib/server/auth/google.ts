@@ -14,11 +14,20 @@ import { findUserByEmail } from "./users";
 // straight from Google's token endpoint over TLS, so its claims are checked (issuer, audience, expiry, nonce,
 // verified email) without fetching signing keys. Only existing users may sign in, except verified accounts of the
 // Google Workspace domains in AUTH_GOOGLE_ALLOWED_DOMAINS, which join as agency members.
+//
+// One click: after a Google sign-in the browser remembers which Google account was used (HttpOnly cookie, 180 days).
+// The login page then offers "Continue as <email>", and the next start sends it as `login_hint` without
+// `prompt=select_account`, so Google returns straight away when that account is signed in and has consented.
+// "Use another Google account" starts with the account picker and forgets the remembered one.
 
 export const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 export const TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const OAUTH_COOKIE = "savd-oauth";
 const COOKIE_PATH = "/api/auth/google";
+/** the Google account last used in this browser (read by the login page and the start route, so Path=/) */
+export const GOOGLE_ACCOUNT_COOKIE = "savd-google-account";
+const GOOGLE_ACCOUNT_DAYS = 180;
+const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/;
 const ISSUERS = new Set(["accounts.google.com", "https://accounts.google.com"]);
 
 export function googleSignInEnabled(): boolean {
@@ -32,12 +41,27 @@ export function googleRedirectUri(): string {
 
 const b64url = (buf: Buffer) => buf.toString("base64url");
 
-export function startGoogleSignIn(req: Request, next: string | undefined): Response {
+/** The remembered Google account (a lowercase email), or null when the value is missing or malformed. */
+export function rememberedGoogleAccount(value: string | null | undefined): string | null {
+  const v = value?.trim().toLowerCase();
+  return v && v.length <= 254 && EMAIL.test(v) ? v : null;
+}
+
+export function rememberGoogleAccountCookie(req: Request, email: string): string {
+  return cookieHeader(GOOGLE_ACCOUNT_COOKIE, email.toLowerCase(), { maxAgeSec: GOOGLE_ACCOUNT_DAYS * 86_400, secure: isSecureRequest(req), path: "/" });
+}
+
+export function forgetGoogleAccountCookie(req: Request): string {
+  return clearCookieHeader(GOOGLE_ACCOUNT_COOKIE, isSecureRequest(req), "/");
+}
+
+export function startGoogleSignIn(req: Request, next: string | undefined, opts: { chooseAccount?: boolean } = {}): Response {
   const cfg = authConfig();
   if (!googleSignInEnabled() || !cfg.googleClientId) throw new AppError("NOT_FOUND", "Google sign-in is not configured");
   const state = newToken(16);
   const verifier = newToken(32);
   const nonce = newToken(16);
+  const hint = opts.chooseAccount ? null : rememberedGoogleAccount(readCookie(req.headers.get("cookie"), GOOGLE_ACCOUNT_COOKIE));
   const url = new URL(AUTH_URL);
   url.search = new URLSearchParams({
     client_id: cfg.googleClientId,
@@ -48,10 +72,13 @@ export function startGoogleSignIn(req: Request, next: string | undefined): Respo
     nonce,
     code_challenge: b64url(createHash("sha256").update(verifier).digest()),
     code_challenge_method: "S256",
-    prompt: "select_account",
+    // with a remembered account Google can answer without showing anything; otherwise let the person pick
+    ...(hint ? { login_hint: hint } : { prompt: "select_account" }),
   }).toString();
-  const cookie = cookieHeader(OAUTH_COOKIE, JSON.stringify({ state, verifier, nonce, next: safeNext(next) }), { maxAgeSec: 600, secure: isSecureRequest(req), path: COOKIE_PATH });
-  return new Response(null, { status: 302, headers: { Location: url.toString(), "Set-Cookie": cookie } });
+  const headers = new Headers({ Location: url.toString() });
+  headers.append("Set-Cookie", cookieHeader(OAUTH_COOKIE, JSON.stringify({ state, verifier, nonce, next: safeNext(next) }), { maxAgeSec: 600, secure: isSecureRequest(req), path: COOKIE_PATH }));
+  if (opts.chooseAccount) headers.append("Set-Cookie", forgetGoogleAccountCookie(req));
+  return new Response(null, { status: 302, headers });
 }
 
 export function clearOAuthCookie(req: Request): string {

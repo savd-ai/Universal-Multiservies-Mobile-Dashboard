@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { now, setClockForTests } from "@/lib/server/clock";
 import { base32Decode, hotp, TOTP_STEP_SECONDS } from "@/lib/server/auth/crypto";
-import { finishGoogleSignIn, startGoogleSignIn } from "@/lib/server/auth/google";
+import { finishGoogleSignIn, GOOGLE_ACCOUNT_COOKIE, rememberedGoogleAccount, startGoogleSignIn } from "@/lib/server/auth/google";
 import { toPrincipal } from "@/lib/server/auth/principal";
 import type { UserRecord } from "@/lib/server/auth/records";
 import { readCookie, SESSION_COOKIE, validateSession } from "@/lib/server/auth/sessions";
@@ -12,10 +12,12 @@ import { resetServerState, restoreServerState } from "../analytics/helpers";
 
 // "Sign in with Google": PKCE + state + nonce on the way out; on the way back the ID token's claims are checked, only
 // invited people or verified accounts of the allowed Workspace domains get in, and people with 2FA still enter their
-// code (the challenge waits in an HttpOnly cookie scoped to the 2FA endpoint).
+// code (the challenge waits in an HttpOnly cookie scoped to the 2FA endpoint). One click: the browser remembers the
+// Google account it used, and the next sign-in sends it as login_hint instead of showing Google's account picker.
 
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => undefined }));
 const callback = await import("@/app/api/auth/google/callback/route");
+const startRoute = await import("@/app/api/auth/google/start/route");
 const mfaStep = await import("@/app/api/auth/login/mfa/route");
 
 const BASE = "https://dash.example";
@@ -132,5 +134,47 @@ describe("Sign in with Google", () => {
     expect(session?.user.id).toBe(admin.id);
     expect(session?.session.method).toBe("google");
     expect((await getGlobalStore().authTokens.list((r) => r.kind === "mfa_challenge" && !r.usedAt)).length).toBe(0);
+  });
+
+  it("shows Google's account picker the first time, then signs in with the remembered account in one click", async () => {
+    const first = new URL(startGoogleSignIn(new Request(`${BASE}/api/auth/google/start`), undefined).headers.get("location") as string);
+    expect(first.searchParams.get("prompt")).toBe("select_account");
+    expect(first.searchParams.has("login_hint")).toBe(false);
+
+    const remembered = new Request(`${BASE}/api/auth/google/start`, { headers: { cookie: `${GOOGLE_ACCOUNT_COOKIE}=lee%40savd.ai` } });
+    const again = new URL(startGoogleSignIn(remembered, "/budget").headers.get("location") as string);
+    expect(again.searchParams.get("login_hint")).toBe("lee@savd.ai");
+    expect(again.searchParams.has("prompt")).toBe(false);
+
+    // "Use another Google account": picker again, and the remembered account is forgotten
+    const res = await startRoute.GET(new Request(`${BASE}/api/auth/google/start?choose=1`, { headers: { cookie: `${GOOGLE_ACCOUNT_COOKIE}=lee%40savd.ai` } }));
+    expect(res.status).toBe(302);
+    const choose = new URL(res.headers.get("location") as string);
+    expect(choose.searchParams.get("prompt")).toBe("select_account");
+    expect(choose.searchParams.has("login_hint")).toBe(false);
+    expect(res.headers.getSetCookie().find((c) => c.startsWith(`${GOOGLE_ACCOUNT_COOKIE}=`))).toMatch(/Max-Age=0/);
+  });
+
+  it("remembers the Google account after a sign-in and forgets it when the sign-in fails", async () => {
+    const ok = roundTrip({ email: "Admin@SAVD.ai" }, { next: "/budget" });
+    vi.stubGlobal("fetch", ok.fetchToken);
+    const res = await callback.GET(ok.req);
+    expect(res.headers.get("location")).toBe("/budget");
+    const set = res.headers.getSetCookie().find((c) => c.startsWith(`${GOOGLE_ACCOUNT_COOKIE}=`)) as string;
+    expect(set).toMatch(/HttpOnly/);
+    expect(set).toMatch(/Path=\/;/);
+    expect(set).toMatch(/SameSite=Lax/);
+    expect(readCookie(set, GOOGLE_ACCOUNT_COOKIE)).toBe("admin@savd.ai");
+
+    const outsider = roundTrip({ email: "someone@gmail.com" });
+    vi.stubGlobal("fetch", outsider.fetchToken);
+    const denied = await callback.GET(outsider.req);
+    expect(denied.headers.get("location")).toMatch(/^\/login\?error=/);
+    expect(denied.headers.getSetCookie().find((c) => c.startsWith(`${GOOGLE_ACCOUNT_COOKIE}=`))).toMatch(/Max-Age=0/);
+  });
+
+  it("only uses a well-formed remembered account", () => {
+    expect(rememberedGoogleAccount(" Lee@SAVD.ai ")).toBe("lee@savd.ai");
+    for (const bad of [null, "", "not-an-email", "a@b@c", "<script>@x.y", `${"x".repeat(300)}@savd.ai`]) expect(rememberedGoogleAccount(bad)).toBeNull();
   });
 });

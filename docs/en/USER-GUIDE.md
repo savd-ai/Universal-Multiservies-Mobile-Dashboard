@@ -81,9 +81,9 @@ docker run -p 3000:3000 --env-file .env -v savd-data:/app/data savd-ads
 
 ## Step 2. Create the first admin and sign in
 
-**Security check first.** Before any page opens — the sign-in and setup pages included — the browser shows **Win a game to *unlock***: a random minigame (2048 half the time, otherwise a slide puzzle or lights out) that keeps automated visitors out.
+**Security check first.** Before any page opens — the sign-in and setup pages included — the browser shows **Win a game to *unlock***: a minigame that keeps automated visitors out. A browser's first game is always **2048**, its second **Sweet swap** (a match-three game with sweets); after that any of 2048, Sweet swap, a slide puzzle or lights out comes up.
 
-1. Read the goal under the game's name (for example *Reach the 512 tile*, *Put the tiles back in order* or *Switch every light off*). 2048 plays with the arrow keys, WASD or a swipe; the slide puzzle and lights out with clicks or taps (the slide puzzle also with the arrow keys).
+1. Read the goal under the game's name (for example *Merge tiles until one reaches 512*, *Score 1,800 points in 20 swaps*, *Put the tiles back in order* or *Switch every light off*). 2048 plays with the arrow keys, WASD or a swipe. In Sweet swap, drag a sweet onto its neighbour (or click one, then the other) to line up three or more of a kind; a swap that lines nothing up shakes and doesn't count. The slide puzzle and lights out play with clicks or taps (the slide puzzle also with the arrow keys).
 2. Play until the goal is reached. The server replays your moves and checks the timing; a win shows *Unlocked — opening the page…* and the page you asked for loads.
 3. **Restart** plays the same game again from the start, **Another game** deals a different kind. A game that is too fast, incomplete or older than 30 minutes is refused: play a new one.
 

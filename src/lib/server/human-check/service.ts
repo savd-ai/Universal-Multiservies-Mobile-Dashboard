@@ -20,8 +20,9 @@ import { getGlobalStore } from "../store";
 export const HUMAN_COOKIE = "savd-human";
 const CHALLENGE_MS = 30 * 60_000;
 const MAX_OPEN = 5000;
-/** 2048 comes up half the time; the other games share the rest */
-const DEAL: readonly GameKind[] = ["2048", "2048", "slide", "lights"];
+/** A browser's first game is 2048 and its second Sweet swap; after that 2048 and Sweet swap come up twice as often. */
+const FIRST: readonly GameKind[] = ["2048", "sweets"];
+const DEAL: readonly GameKind[] = ["2048", "2048", "sweets", "sweets", "slide", "lights"];
 
 interface OpenChallenge {
   id: string;
@@ -80,14 +81,16 @@ function prune(t: number): void {
   while (open().size >= MAX_OPEN) open().delete(open().keys().next().value!);
 }
 
-export async function issueChallenge(req: Request, skip?: GameKind): Promise<ChallengeResponse> {
+/** `wins`: games this browser says it has won (localStorage; only picks the game, never makes it easier). */
+export async function issueChallenge(req: Request, skip?: GameKind, wins?: number): Promise<ChallengeResponse> {
   const cfg = humanCheckConfig();
   const base = { difficulty: cfg.difficulty, hours: cfg.hours, antiTamper: cfg.antiTamper };
   if (!(await humanCheckDue(req.headers.get("cookie"), req.headers.get("user-agent")))) return { ...base, required: false, challenge: null };
   const t = now().getTime();
   prune(t);
+  const preferred = !skip && wins !== undefined ? FIRST[wins] : undefined;
   const deck = DEAL.filter((k) => k !== skip);
-  const kind = deck[randomInt(deck.length)]!;
+  const kind = preferred ?? deck[randomInt(deck.length)]!;
   const challenge: OpenChallenge = { id: randomUUID(), browser: browserId(req.headers.get("user-agent")), spec: specFor(kind, randomUUID(), cfg.difficulty), issuedAt: t };
   open().set(challenge.id, challenge);
   return { ...base, required: true, challenge: { id: challenge.id, spec: challenge.spec, expiresAt: new Date(t + CHALLENGE_MS).toISOString() } };

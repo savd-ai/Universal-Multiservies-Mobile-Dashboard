@@ -17,8 +17,8 @@ const verify = await import("@/app/api/human-check/verify/route");
 
 const base = "http://localhost:3000";
 const UA = "Mozilla/5.0 (Macintosh) TestBrowser/1.0";
-let ip = 0; // one client per test: the game routes are rate limited per client
-const headers = (cookie?: string, ua = UA) => ({ "user-agent": ua, "x-real-ip": `10.0.0.${ip}`, ...(cookie ? { cookie } : {}) });
+let ip = 0; // a fresh client per request: the game routes are rate limited per client (challenges are bound to the UA)
+const headers = (cookie?: string, ua = UA) => ({ "user-agent": ua, "x-real-ip": `10.0.${Math.floor(++ip / 250)}.${ip % 250}`, ...(cookie ? { cookie } : {}) });
 const get = (path: string, cookie?: string, ua?: string) => new Request(`${base}${path}`, { headers: headers(cookie, ua) });
 const post = (path: string, body: unknown, cookie?: string, ua?: string) => new Request(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers(cookie, ua) }, body: JSON.stringify(body) });
 
@@ -58,7 +58,6 @@ beforeEach(() => {
   resetServerState();
   resetHumanCheck();
   clock = t0;
-  ip++;
   setClockForTests(() => new Date(clock));
   vi.stubEnv("HUMAN_CHECK", "on");
   vi.stubEnv("HUMAN_CHECK_DIFFICULTY", "easy");
@@ -122,6 +121,15 @@ describe("human check", () => {
     clock = t0 + 1000;
     const res = await (await verify.POST(post("/api/human-check/verify", { id: challenge.id, ...record }))).json();
     expect(res).toMatchObject({ ok: false, reason: "time_mismatch" });
+  });
+
+  it("deals 2048 first, Sweet swap second, then any game", async () => {
+    const first: ChallengeResponse = await (await deal.POST(post("/api/human-check", { wins: 0 }))).json();
+    expect(first.challenge!.spec.kind).toBe("2048");
+    const second: ChallengeResponse = await (await deal.POST(post("/api/human-check", { wins: 1 }))).json();
+    expect(second.challenge!.spec.kind).toBe("sweets");
+    const other: ChallengeResponse = await (await deal.POST(post("/api/human-check", { skip: "2048" }))).json();
+    expect(other.challenge!.spec.kind).not.toBe("2048");
   });
 
   it("is skipped when HUMAN_CHECK=off", async () => {

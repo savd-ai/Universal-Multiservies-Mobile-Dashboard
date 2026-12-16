@@ -7,8 +7,10 @@ import {
   new2048,
   newLights,
   newSlide,
+  newSweets,
   slideAt,
   slideSolved,
+  swapSweets,
   type Dir,
   type GameSpec,
   type SlideState,
@@ -101,3 +103,20 @@ export function humanTimes(count: number, seed = "times", gap?: number): number[
 }
 
 export const ALL_DIRS = DIRS;
+
+/** Greedy Sweet swap: the swap with the best immediate score, until the target or the swaps run out. */
+export function playSweets(spec: GameSpec): { moves: number[]; score: number } {
+  let s = newSweets(spec.seed, spec.size);
+  const moves: number[] = [];
+  while (s.score < spec.target && s.moves < spec.scramble) {
+    let best: { m: number; score: number } | null = null;
+    for (let m = 0; m < spec.size * spec.size * 2; m++) {
+      const next = swapSweets(s, m);
+      if (next && (!best || next.state.score > best.score)) best = { m, score: next.state.score };
+    }
+    if (!best) break;
+    s = swapSweets(s, best.m)!.state;
+    moves.push(best.m);
+  }
+  return { moves, score: s.score };
+}

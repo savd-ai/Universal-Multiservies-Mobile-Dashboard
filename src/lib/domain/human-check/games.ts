@@ -4,7 +4,7 @@ import { seedRng } from "../rng";
 // functions and sends the moves back, and the server replays the same moves with the same functions to see whether
 // the target was really reached. Pure: no clock, no Math.random.
 
-export type GameKind = "2048" | "slide" | "lights";
+export type GameKind = "2048" | "sweets" | "slide" | "lights";
 export type Difficulty = "easy" | "normal" | "hard";
 
 export interface GameSpec {
@@ -12,9 +12,9 @@ export interface GameSpec {
   seed: string;
   /** board side */
   size: number;
-  /** 2048: the tile to reach */
+  /** 2048: the tile to reach · sweets: the score to reach */
   target: number;
-  /** slide: random blank moves used to shuffle · lights: cells pressed to scramble */
+  /** slide: random blank moves used to shuffle · lights: cells pressed to scramble · sweets: swaps allowed */
   scramble: number;
   /** a person can't finish faster than this */
   minSeconds: number;
@@ -26,16 +26,19 @@ type Shape = Omit<GameSpec, "kind" | "seed">;
 export const GAME_TABLE: Record<Difficulty, Record<GameKind, Shape>> = {
   easy: {
     "2048": { size: 4, target: 256, scramble: 0, minSeconds: 25 },
+    sweets: { size: 7, target: 1000, scramble: 20, minSeconds: 8 },
     slide: { size: 3, target: 0, scramble: 60, minSeconds: 10 },
     lights: { size: 4, target: 0, scramble: 6, minSeconds: 6 },
   },
   normal: {
     "2048": { size: 4, target: 512, scramble: 0, minSeconds: 60 },
+    sweets: { size: 7, target: 1800, scramble: 20, minSeconds: 15 },
     slide: { size: 4, target: 0, scramble: 120, minSeconds: 30 },
     lights: { size: 5, target: 0, scramble: 10, minSeconds: 12 },
   },
   hard: {
     "2048": { size: 4, target: 1024, scramble: 0, minSeconds: 150 },
+    sweets: { size: 7, target: 2600, scramble: 20, minSeconds: 20 },
     slide: { size: 4, target: 0, scramble: 300, minSeconds: 60 },
     lights: { size: 5, target: 0, scramble: 15, minSeconds: 20 },
   },
@@ -46,6 +49,11 @@ export const GAME_LABELS: Record<GameKind, { title: string; goal: (spec: GameSpe
     title: "2048",
     goal: (s) => `Merge tiles until one reaches ${s.target}.`,
     howTo: "Arrow keys or swipe: every tile slides, two equal tiles touching merge into one.",
+  },
+  sweets: {
+    title: "Sweet swap",
+    goal: (s) => `Score ${s.target.toLocaleString("en-US")} points in ${s.scramble} swaps.`,
+    howTo: "Swap two neighbouring sweets (drag, or click one then the other) to line up three or more of a kind.",
   },
   slide: {
     title: "Slide puzzle",
@@ -232,4 +240,130 @@ export function newLights(seed: string, size: number, scramble: number): LightsS
   for (const c of cells.slice(0, Math.min(scramble, cells.length))) s = pressLight(s, c)!;
   if (lightsSolved(s)) s = pressLight(s, cells[0]!)!;
   return s;
+}
+
+// ---------------------------------------------------------------- sweet swap (match three)
+
+/** how many kinds of sweets are on the board */
+export const SWEET_KINDS = 6;
+const MAX_CASCADES = 60;
+
+export interface SweetsState {
+  seed: string;
+  size: number;
+  /** row-major sweet kinds 0..SWEET_KINDS-1 */
+  cells: number[];
+  score: number;
+  /** swaps made */
+  moves: number;
+  /** sweets dropped in so far — drop n always draws from seedRng(seed, "drop", n) */
+  drops: number;
+  /** boards dealt again because no swap was left */
+  shuffles: number;
+}
+
+/** A board with no three in a row from the start (and at least one possible swap). */
+function dealSweets(seed: string, size: number, key: (string | number)[]): number[] {
+  const r = seedRng(seed, ...key);
+  for (;;) {
+    const cells: number[] = [];
+    for (let i = 0; i < size * size; i++) {
+      const c = i % size;
+      const row = Math.floor(i / size);
+      let kind = Math.floor(r() * SWEET_KINDS) % SWEET_KINDS;
+      for (let tries = 0; tries < SWEET_KINDS; tries++) {
+        const left = c >= 2 && cells[i - 1] === kind && cells[i - 2] === kind;
+        const up = row >= 2 && cells[i - size] === kind && cells[i - 2 * size] === kind;
+        if (!left && !up) break;
+        kind = (kind + 1) % SWEET_KINDS;
+      }
+      cells.push(kind);
+    }
+    if (anySwap(cells, size)) return cells;
+  }
+}
+
+export function newSweets(seed: string, size = 7): SweetsState {
+  return { seed, size, cells: dealSweets(seed, size, ["sweets"]), score: 0, moves: 0, drops: 0, shuffles: 0 };
+}
+
+/** Cells that are part of a line of three or more. */
+export function sweetMatches(cells: number[], size: number): Set<number> {
+  const out = new Set<number>();
+  for (let k = 0; k < size; k++) {
+    for (const horizontal of [true, false]) {
+      let run: number[] = [];
+      for (let j = 0; j <= size; j++) {
+        const i = horizontal ? k * size + j : j * size + k;
+        const v = j < size ? cells[i] : -2;
+        if (run.length && cells[run[0]!] === v && v! >= 0) run.push(i);
+        else {
+          if (run.length >= 3) run.forEach((x) => out.add(x));
+          run = j < size ? [i] : [];
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** The two cells a move swaps: move = cell * 2 + (0 → with the sweet to its right, 1 → with the one below). */
+export function sweetSwapCells(size: number, move: number): [number, number] | null {
+  if (!Number.isInteger(move) || move < 0 || move >= size * size * 2) return null;
+  const a = Math.floor(move / 2);
+  if (move % 2 === 0) return a % size < size - 1 ? [a, a + 1] : null;
+  return a + size < size * size ? [a, a + size] : null;
+}
+
+/** The move that swaps two neighbouring cells, or null when they aren't neighbours. */
+export function sweetMove(size: number, a: number, b: number): number | null {
+  const [lo, hi] = a < b ? [a, b] : [b, a];
+  if (hi === lo + 1 && lo % size < size - 1) return lo * 2;
+  if (hi === lo + size) return lo * 2 + 1;
+  return null;
+}
+
+function swapped(cells: number[], a: number, b: number): number[] {
+  const next = cells.slice();
+  [next[a], next[b]] = [next[b]!, next[a]!];
+  return next;
+}
+
+function anySwap(cells: number[], size: number): boolean {
+  for (let m = 0; m < size * size * 2; m++) {
+    const pair = sweetSwapCells(size, m);
+    if (pair && sweetMatches(swapped(cells, pair[0], pair[1]), size).size) return true;
+  }
+  return false;
+}
+
+/** One swap: null when it lines nothing up. Clears lines (10 points a sweet × the cascade), drops and refills. */
+export function swapSweets(s: SweetsState, move: number): { state: SweetsState; cleared: number[] } | null {
+  const pair = sweetSwapCells(s.size, move);
+  if (!pair) return null;
+  let cells = swapped(s.cells, pair[0], pair[1]);
+  let found = sweetMatches(cells, s.size);
+  if (!found.size) return null;
+  let { score, drops, shuffles } = s;
+  const cleared = new Set<number>();
+  for (let cascade = 1; found.size && cascade <= MAX_CASCADES; cascade++) {
+    score += found.size * 10 * cascade;
+    found.forEach((i) => cleared.add(i));
+    const next = cells.slice();
+    for (let c = 0; c < s.size; c++) {
+      const kept: number[] = [];
+      for (let row = s.size - 1; row >= 0; row--) {
+        const i = row * s.size + c;
+        if (!found.has(i)) kept.push(cells[i]!);
+      }
+      for (let row = s.size - 1, k = 0; row >= 0; row--, k++) {
+        if (k < kept.length) next[row * s.size + c] = kept[k]!;
+        else next[row * s.size + c] = Math.floor(seedRng(s.seed, "drop", drops++)() * SWEET_KINDS) % SWEET_KINDS;
+      }
+    }
+    cells = next;
+    found = sweetMatches(cells, s.size);
+  }
+  if (!anySwap(cells, s.size)) cells = dealSweets(s.seed, s.size, ["reshuffle", shuffles++]);
+  return { state: { ...s, cells, score, drops, shuffles, moves: s.moves + 1 }, cleared: [...cleared] };
 }

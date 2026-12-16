@@ -1,15 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eyebrow, Headline, Logo } from "@/components/brand/brand";
-import { Button } from "@/components/ui/button";
+import { Eyebrow, Logo } from "@/components/brand/brand";
 import { ApiError, request } from "@/lib/api/client";
 import type { ChallengeResponse, VerifyChallengeResponse } from "@/lib/domain/contracts/human-check";
 import { GAME_LABELS, type GameKind } from "@/lib/domain/human-check/games";
 import { useAntiTamper } from "./anti-tamper";
-import { Game2048, LightsOut, SlidePuzzle, type GameProps } from "./games";
+import { Game2048, LightsOut, SlidePuzzle, SweetSwap, type GameProps } from "./games";
+import "./candy.css";
 
-// The human check: a pop-up minigame (2048 half the time, otherwise a slide puzzle or lights out) shown instead of
+// The human check: a pop-up minigame (a browser's first game is 2048, its second Sweet swap, then any of 2048, Sweet
+// swap, a slide puzzle or lights out) shown instead of
 // every page — sign-in, setup and invite included — until this browser has won one. The root layout renders only
 // this screen while the check is due, so there is nothing behind it to uncover; the server replays the moves before
 // it sets the pass, and every API refuses until then.
@@ -17,7 +18,24 @@ import { Game2048, LightsOut, SlidePuzzle, type GameProps } from "./games";
 type Phase = "loading" | "playing" | "checking" | "won" | "failed" | "stuck" | "error";
 type Challenge = NonNullable<ChallengeResponse["challenge"]>;
 
-const GAMES: Record<GameKind, (p: GameProps) => React.ReactNode> = { "2048": Game2048, slide: SlidePuzzle, lights: LightsOut };
+const GAMES: Record<GameKind, (p: GameProps) => React.ReactNode> = { "2048": Game2048, sweets: SweetSwap, slide: SlidePuzzle, lights: LightsOut };
+
+/** games won in this browser (picks the first two games: 2048, then Sweet swap) */
+const WINS_KEY = "savd-human-wins";
+function readWins(): number {
+  try {
+    return Math.max(0, Math.floor(Number(window.localStorage.getItem(WINS_KEY)) || 0));
+  } catch {
+    return 0;
+  }
+}
+function countWin(): void {
+  try {
+    window.localStorage.setItem(WINS_KEY, String(readWins() + 1));
+  } catch {
+    // private mode: the next game is random
+  }
+}
 
 const errorText = (err: unknown) => (err instanceof ApiError ? err.message : "Couldn't reach the server. Try again.");
 
@@ -67,7 +85,7 @@ export function HumanCheckScreen() {
       setPhase("loading");
       setMessage(null);
       try {
-        const res = await request<ChallengeResponse>("/api/human-check", { method: "POST", body: skip ? { skip } : {} });
+        const res = await request<ChallengeResponse>("/api/human-check", { method: "POST", body: skip ? { skip } : { wins: readWins() } });
         setAntiTamper(res.antiTamper);
         setHours(res.hours);
         if (!res.required || !res.challenge) {
@@ -101,6 +119,7 @@ export function HumanCheckScreen() {
     try {
       const res = await request<VerifyChallengeResponse>("/api/human-check/verify", { body: { id: challenge.id, moves: moves.current, times: times.current } });
       if (res.ok) {
+        countWin();
         setPhase("won");
         window.setTimeout(() => window.location.reload(), 900);
       } else {
@@ -119,23 +138,25 @@ export function HumanCheckScreen() {
   const playing = phase === "playing";
 
   return (
-    <div ref={root} data-human-check className="fixed inset-0 z-50 overflow-y-auto bg-page text-fg">
+    <div ref={root} data-human-check className="hc-root fixed inset-0 z-50 overflow-y-auto">
       {/* decoration only: the dashboard is not on this page until the game is won */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden opacity-60">
-        <div className="absolute -top-32 -left-24 size-[420px] rounded-full bg-teal-t blur-3xl" />
-        <div className="absolute -right-24 -bottom-40 size-[480px] rounded-full bg-warn-t blur-3xl" />
+      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="hc-blob -top-24 -left-20 size-[380px] bg-[#ff7ab8]" />
+        <div className="hc-blob top-1/3 -right-24 size-[420px] bg-[#ff5fd2] [animation-delay:-5s]" />
+        <div className="hc-blob -bottom-32 left-1/4 size-[460px] bg-[#38e8ff] [animation-delay:-9s]" />
+        <div className="hc-blob -right-16 -bottom-24 size-[300px] bg-[#ffb347] [animation-delay:-3s]" />
       </div>
       <div className="relative flex min-h-dvh items-center justify-center px-4 py-8">
-        <div role="dialog" aria-modal="true" aria-labelledby="human-check-title" aria-describedby="human-check-prompt" className="flex w-full max-w-[520px] flex-col gap-5 rounded-card border border-line bg-card p-5 shadow-card sm:p-7">
+        <div role="dialog" aria-modal="true" aria-labelledby="human-check-title" aria-describedby="human-check-prompt" className="hc-glass flex w-full max-w-[540px] flex-col gap-5 p-5 sm:p-7">
           <div className="flex items-baseline gap-3">
             <Logo size={22} />
             <span className="font-mono text-meta tracking-meta text-faint uppercase">Ads Intelligence</span>
           </div>
           <div className="flex flex-col gap-3">
             <Eyebrow>Security check</Eyebrow>
-            <div id="human-check-title">
-              <Headline text="Win a game to *unlock*" size={32} />
-            </div>
+            <h1 id="human-check-title" className="hc-title m-0 font-display text-[32px] leading-[1.1] font-bold tracking-title">
+              Win a game to <em className="font-serif font-normal text-accent">unlock</em>
+            </h1>
             <p id="human-check-prompt" className="m-0 text-[14px] leading-relaxed text-muted">
               Pass the game to unlock the dashboard. It keeps automated visitors out.{hours ? ` A win lasts ${hours} hours in this browser.` : ""}
             </p>
@@ -144,8 +165,8 @@ export function HumanCheckScreen() {
           {label && challenge && Game ? (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div className="font-display text-lg font-semibold tracking-title">{label.title}</div>
-                <div className="font-mono text-meta tracking-meta text-muted uppercase">
+                <div className="hc-title font-display text-xl font-bold tracking-title">{label.title}</div>
+                <div className="hc-chip font-mono text-[13px]">
                   <Clock startedAt={startedAt} running={playing} />
                 </div>
               </div>
@@ -156,31 +177,31 @@ export function HumanCheckScreen() {
               <Game key={`${challenge.id}:${round}`} spec={challenge.spec} active={playing} onMove={onMove} onWin={() => void submit()} onStuck={() => setPhase("stuck")} />
             </div>
           ) : (
-            <div className="flex aspect-square w-full max-w-[360px] items-center justify-center self-center rounded-card border border-line bg-input text-sm text-muted">
+            <div className="hc-board flex aspect-square w-full max-w-[380px] items-center justify-center self-center text-sm text-muted">
               {phase === "error" ? "No game loaded" : "Dealing a game…"}
             </div>
           )}
 
           <div role="status" aria-live="polite" className="min-h-[20px] text-[13px]">
             {phase === "checking" ? <span className="text-muted">Checking your game…</span> : null}
-            {phase === "won" ? <span className="font-semibold text-accent">Unlocked — opening the page…</span> : null}
-            {phase === "stuck" ? <span className="text-fg">No moves left. Try again or pick another game.</span> : null}
-            {(phase === "failed" || phase === "error") && message ? <span className="text-crit">{message}</span> : null}
+            {phase === "won" ? <span className="font-bold text-accent">Sweet! Unlocked — opening the page…</span> : null}
+            {phase === "stuck" ? <span className="font-semibold">No moves left. Try again or pick another game.</span> : null}
+            {(phase === "failed" || phase === "error") && message ? <span className="font-semibold text-crit">⚠ {message}</span> : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {phase === "failed" || phase === "error" ? (
-              <Button variant="accent" onClick={() => void deal()}>
+              <button type="button" className="hc-btn hc-btn-candy" onClick={() => void deal()}>
                 New game
-              </Button>
+              </button>
             ) : (
-              <Button variant="outline" disabled={!challenge || phase === "checking" || phase === "won" || phase === "loading"} onClick={begin}>
+              <button type="button" className="hc-btn hc-btn-candy" disabled={!challenge || phase === "checking" || phase === "won" || phase === "loading"} onClick={begin}>
                 Restart
-              </Button>
+              </button>
             )}
-            <Button variant="ghost" disabled={phase === "checking" || phase === "won" || phase === "loading"} onClick={() => void deal(kind)}>
+            <button type="button" className="hc-btn hc-btn-glass" disabled={phase === "checking" || phase === "won" || phase === "loading"} onClick={() => void deal(kind)}>
               Another game
-            </Button>
+            </button>
           </div>
         </div>
       </div>

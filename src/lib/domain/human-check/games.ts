@@ -22,7 +22,10 @@ export interface GameSpec {
 
 type Shape = Omit<GameSpec, "kind" | "seed">;
 
-/** What each game asks for at each difficulty (HUMAN_CHECK_DIFFICULTY). */
+/**
+ * What each game asks for at each difficulty (HUMAN_CHECK_DIFFICULTY). Sweet swap: a player who takes the best swap
+ * they can see (not the drops to come) wins about 96 % / 78 % / 47 % of games.
+ */
 export const GAME_TABLE: Record<Difficulty, Record<GameKind, Shape>> = {
   easy: {
     "2048": { size: 4, target: 256, scramble: 0, minSeconds: 25 },
@@ -32,13 +35,13 @@ export const GAME_TABLE: Record<Difficulty, Record<GameKind, Shape>> = {
   },
   normal: {
     "2048": { size: 4, target: 512, scramble: 0, minSeconds: 60 },
-    sweets: { size: 7, target: 1800, scramble: 20, minSeconds: 15 },
+    sweets: { size: 7, target: 1300, scramble: 20, minSeconds: 15 },
     slide: { size: 4, target: 0, scramble: 120, minSeconds: 30 },
     lights: { size: 5, target: 0, scramble: 10, minSeconds: 12 },
   },
   hard: {
     "2048": { size: 4, target: 1024, scramble: 0, minSeconds: 150 },
-    sweets: { size: 7, target: 2600, scramble: 20, minSeconds: 20 },
+    sweets: { size: 7, target: 1600, scramble: 20, minSeconds: 20 },
     slide: { size: 4, target: 0, scramble: 300, minSeconds: 60 },
     lights: { size: 5, target: 0, scramble: 15, minSeconds: 20 },
   },
@@ -136,6 +139,34 @@ export function move2048(s: State2048, dir: Dir): { state: State2048; moved: boo
   }
   if (!moved) return { state: s, moved: false, gained: 0 };
   return { state: spawn({ ...s, cells, score: s.score + gained }), moved: true, gained };
+}
+
+export interface Slide2048 {
+  from: number;
+  to: number;
+  /** this tile and another one end on `to` and become one tile */
+  merged: boolean;
+}
+
+/** Where every tile of a move travels (for the animation); same pairing as move2048, the spawned tile not included. */
+export function slides2048(s: State2048, dir: Dir): Slide2048[] {
+  const out: Slide2048[] = [];
+  for (let k = 0; k < s.size; k++) {
+    const idx = line(s.size, dir, k);
+    const full = idx.filter((i) => s.cells[i] !== 0);
+    for (let i = 0, slot = 0; i < full.length; i++, slot++) {
+      const a = full[i]!;
+      const b = full[i + 1];
+      const to = idx[slot]!;
+      const merged = b !== undefined && s.cells[a] === s.cells[b];
+      out.push({ from: a, to, merged });
+      if (merged) {
+        out.push({ from: b, to, merged });
+        i++;
+      }
+    }
+  }
+  return out;
 }
 
 export function maxTile(s: State2048): number {
@@ -337,33 +368,51 @@ function anySwap(cells: number[], size: number): boolean {
   return false;
 }
 
+/** One round of a swap, for the animation: what was cleared and where the sweets on the new board came from. */
+export interface SweetStep {
+  cleared: number[];
+  /** 1 for the swap itself, 2, 3 … for the chain it sets off */
+  cascade: number;
+  gained: number;
+  /** the board after the drop */
+  cells: number[];
+  /** per cell of that board: the cell its sweet fell from, or -1 for a new one */
+  from: number[];
+}
+
 /** One swap: null when it lines nothing up. Clears lines (10 points a sweet × the cascade), drops and refills. */
-export function swapSweets(s: SweetsState, move: number): { state: SweetsState; cleared: number[] } | null {
+export function swapSweets(s: SweetsState, move: number): { state: SweetsState; steps: SweetStep[]; reshuffled: boolean } | null {
   const pair = sweetSwapCells(s.size, move);
   if (!pair) return null;
   let cells = swapped(s.cells, pair[0], pair[1]);
   let found = sweetMatches(cells, s.size);
   if (!found.size) return null;
   let { score, drops, shuffles } = s;
-  const cleared = new Set<number>();
+  const steps: SweetStep[] = [];
   for (let cascade = 1; found.size && cascade <= MAX_CASCADES; cascade++) {
-    score += found.size * 10 * cascade;
-    found.forEach((i) => cleared.add(i));
+    const gained = found.size * 10 * cascade;
+    score += gained;
     const next = cells.slice();
+    const from = cells.map(() => -1);
     for (let c = 0; c < s.size; c++) {
       const kept: number[] = [];
       for (let row = s.size - 1; row >= 0; row--) {
         const i = row * s.size + c;
-        if (!found.has(i)) kept.push(cells[i]!);
+        if (!found.has(i)) kept.push(i);
       }
       for (let row = s.size - 1, k = 0; row >= 0; row--, k++) {
-        if (k < kept.length) next[row * s.size + c] = kept[k]!;
-        else next[row * s.size + c] = Math.floor(seedRng(s.seed, "drop", drops++)() * SWEET_KINDS) % SWEET_KINDS;
+        const i = row * s.size + c;
+        if (k < kept.length) {
+          from[i] = kept[k]!;
+          next[i] = cells[kept[k]!]!;
+        } else next[i] = Math.floor(seedRng(s.seed, "drop", drops++)() * SWEET_KINDS) % SWEET_KINDS;
       }
     }
+    steps.push({ cleared: [...found], cascade, gained, cells: next, from });
     cells = next;
     found = sweetMatches(cells, s.size);
   }
-  if (!anySwap(cells, s.size)) cells = dealSweets(s.seed, s.size, ["reshuffle", shuffles++]);
-  return { state: { ...s, cells, score, drops, shuffles, moves: s.moves + 1 }, cleared: [...cleared] };
+  const reshuffled = !anySwap(cells, s.size);
+  if (reshuffled) cells = dealSweets(s.seed, s.size, ["reshuffle", shuffles++]);
+  return { state: { ...s, cells, score, drops, shuffles, moves: s.moves + 1 }, steps, reshuffled };
 }

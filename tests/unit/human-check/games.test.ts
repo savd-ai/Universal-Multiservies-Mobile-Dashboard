@@ -15,7 +15,7 @@ import {
 } from "@/lib/domain/human-check/games";
 import { MIN_GAP_MS, verifyAttempt } from "@/lib/domain/human-check/verify";
 import { humanTimes, play2048, playSweets, solveLights, solveSlide } from "./solvers";
-import { newSweets, swapSweets, sweetMatches, sweetMove, sweetSwapCells } from "@/lib/domain/human-check/games";
+import { newSweets, slides2048, swapSweets, sweetMatches, sweetMove, sweetSwapCells } from "@/lib/domain/human-check/games";
 
 // The human-check games are deterministic from their seed (the browser and the server must agree move for move),
 // and verifyAttempt only accepts a replayed win with human timing.
@@ -37,6 +37,24 @@ describe("2048", () => {
     expect(gained).toBe(4 + 4 + 8 + 16);
     expect(state.score).toBe(32);
     expect(state.cells.filter(Boolean).length).toBe(s.cells.filter(Boolean).length - 4 + 1);
+  });
+
+  it("tells the animation where every tile goes, in step with the move itself", () => {
+    for (const seed of ["anim-1", "anim-2", "anim-3"]) {
+      let s = new2048(seed);
+      for (let turn = 0; turn < 120; turn++) {
+        const dir = (["L", "D", "R", "U"] as const)[turn % 4]!;
+        const slides = slides2048(s, dir);
+        expect(slides.map((x) => x.from).sort((a, b) => a - b)).toEqual(s.cells.flatMap((v, i) => (v ? [i] : [])));
+        const sum = Array<number>(16).fill(0);
+        for (const x of slides) sum[x.to] += s.cells[x.from]!;
+        const next = move2048(s, dir);
+        expect(slides.some((x) => x.from !== x.to)).toBe(next.moved);
+        const differing = sum.flatMap((v, i) => (v !== next.state.cells[i] ? [i] : []));
+        expect(differing).toHaveLength(next.moved ? 1 : 0); // only the spawned tile
+        s = next.state;
+      }
+    }
   });
 
   it("does nothing (and spawns nothing) when no tile can move", () => {
@@ -101,13 +119,41 @@ describe("sweet swap", () => {
     expect(a).toEqual(swapSweets(s, m));
     expect(a.state.score).toBeGreaterThanOrEqual(30);
     expect(a.state.moves).toBe(1);
-    expect(a.cleared.length).toBeGreaterThanOrEqual(3);
+    expect(a.steps[0]!.cleared.length).toBeGreaterThanOrEqual(3);
     expect(a.state.cells.every((k) => k >= 0 && k < 6)).toBe(true);
   });
 
-  it("is winnable by a thoughtful player in the swaps allowed, and replays", () => {
+  it("describes each round of a swap so it can be animated: cleared, fallen and new sweets, and the points", () => {
+    let s = newSweets("candy-steps", 7);
+    let chains = 0;
+    for (let turn = 0; turn < 40; turn++) {
+      const m = Array.from({ length: 98 }, (_, x) => x).find((x) => swapSweets(s, x))!;
+      const [a, b] = sweetSwapCells(7, m)!;
+      const res = swapSweets(s, m)!;
+      let cells = s.cells.slice();
+      [cells[a], cells[b]] = [cells[b]!, cells[a]!];
+      for (const step of res.steps) {
+        expect(new Set(step.cleared)).toEqual(sweetMatches(cells, 7));
+        expect(step.from.filter((f) => f === -1)).toHaveLength(step.cleared.length);
+        step.from.forEach((f, i) => {
+          if (f === -1) return;
+          expect(step.cells[i]).toBe(cells[f]);
+          expect(f % 7).toBe(i % 7); // straight down
+          expect(f).toBeLessThanOrEqual(i);
+        });
+        cells = step.cells;
+      }
+      if (!res.reshuffled) expect(res.state.cells).toEqual(cells);
+      expect(res.state.score - s.score).toBe(res.steps.reduce((sum, x) => sum + x.gained, 0));
+      if (res.steps.length > 1) chains++;
+      s = res.state;
+    }
+    expect(chains).toBeGreaterThan(0);
+  });
+
+  it("is winnable by a player who only sees the board, at every difficulty, and replays", () => {
     let wins = 0;
-    for (let g = 0; g < 20; g++) {
+    for (let g = 0; g < 40; g++) {
       const spec = specFor("sweets", `sweets-${g}`, "normal");
       const { moves, score } = playSweets(spec);
       if (score < spec.target) continue;
@@ -115,7 +161,9 @@ describe("sweet swap", () => {
       const times = humanTimes(moves.length, `t${g}`).map((t) => t * 10); // a person looks a while before each swap
       expect(verifyAttempt(spec, { moves, times }, times.at(-1)! + 1000)).toMatchObject({ ok: true });
     }
-    expect(wins).toBeGreaterThanOrEqual(16);
+    expect(wins).toBeGreaterThanOrEqual(26); // about 78 %
+    const hard = Array.from({ length: 40 }, (_, g) => specFor("sweets", `sweets-${g}`, "hard"));
+    expect(hard.filter((spec) => playSweets(spec).score >= spec.target).length).toBeGreaterThanOrEqual(12); // about 47 %
   });
 
   it("refuses more swaps than allowed and swaps that line nothing up", () => {

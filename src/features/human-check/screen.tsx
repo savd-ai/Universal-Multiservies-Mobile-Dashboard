@@ -7,6 +7,8 @@ import type { ChallengeResponse, VerifyChallengeResponse } from "@/lib/domain/co
 import { GAME_LABELS, type GameKind } from "@/lib/domain/human-check/games";
 import { useAntiTamper } from "./anti-tamper";
 import { Game2048, LightsOut, SlidePuzzle, SweetSwap, type GameProps } from "./games";
+import { Confetti } from "./pieces";
+import { Walkthrough } from "./walkthrough";
 import "./candy.css";
 
 // The human check: a pop-up minigame (a browser's first game is 2048, its second Sweet swap, then any of 2048, Sweet
@@ -15,7 +17,7 @@ import "./candy.css";
 // this screen while the check is due, so there is nothing behind it to uncover; the server replays the moves before
 // it sets the pass, and every API refuses until then.
 
-type Phase = "loading" | "playing" | "checking" | "won" | "failed" | "stuck" | "error";
+type Phase = "loading" | "guide" | "playing" | "checking" | "won" | "failed" | "stuck" | "error";
 type Challenge = NonNullable<ChallengeResponse["challenge"]>;
 
 const GAMES: Record<GameKind, (p: GameProps) => React.ReactNode> = { "2048": Game2048, sweets: SweetSwap, slide: SlidePuzzle, lights: LightsOut };
@@ -34,6 +36,23 @@ function countWin(): void {
     window.localStorage.setItem(WINS_KEY, String(readWins() + 1));
   } catch {
     // private mode: the next game is random
+  }
+}
+
+/** games whose walkthrough was already shown in this browser */
+const GUIDES_KEY = "savd-human-guides";
+function guideSeen(kind: GameKind): boolean {
+  try {
+    return (window.localStorage.getItem(GUIDES_KEY) ?? "").split(",").includes(kind);
+  } catch {
+    return false;
+  }
+}
+function markGuideSeen(kind: GameKind): void {
+  try {
+    if (!guideSeen(kind)) window.localStorage.setItem(GUIDES_KEY, [window.localStorage.getItem(GUIDES_KEY), kind].filter(Boolean).join(","));
+  } catch {
+    // private mode: the walkthrough shows again next time
   }
 }
 
@@ -63,6 +82,7 @@ export function HumanCheckScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   const [startedAt, setStartedAt] = useState(0);
+  const [help, setHelp] = useState(false);
   const moves = useRef<(string | number)[]>([]);
   const times = useRef<number[]>([]);
   const started = useRef(0);
@@ -77,6 +97,7 @@ export function HumanCheckScreen() {
     setStartedAt(t);
     setRound((r) => r + 1);
     setMessage(null);
+    setHelp(false);
     setPhase("playing");
   }, []);
 
@@ -93,7 +114,8 @@ export function HumanCheckScreen() {
           return;
         }
         setChallenge(res.challenge);
-        begin();
+        if (guideSeen(res.challenge.spec.kind)) begin();
+        else setPhase("guide"); // the board is dealt and the clock starts once the walkthrough is closed
       } catch (err) {
         setMessage(errorText(err));
         setPhase("error");
@@ -121,7 +143,7 @@ export function HumanCheckScreen() {
       if (res.ok) {
         countWin();
         setPhase("won");
-        window.setTimeout(() => window.location.reload(), 900);
+        window.setTimeout(() => window.location.reload(), 1600);
       } else {
         setMessage(res.message);
         setPhase("failed");
@@ -136,6 +158,15 @@ export function HumanCheckScreen() {
   const label = kind ? GAME_LABELS[kind] : null;
   const Game = kind ? GAMES[kind] : null;
   const playing = phase === "playing";
+  const explaining = playing && help;
+  const locked = phase === "checking" || phase === "won" || phase === "loading";
+  // a board may still be playing its last animation when another game is asked for: that result is void
+  const onEnd = (won: boolean) => {
+    if (!playing) return;
+    setHelp(false);
+    if (won) void submit();
+    else setPhase("stuck");
+  };
 
   return (
     <div ref={root} data-human-check className="hc-root fixed inset-0 z-50 overflow-y-auto">
@@ -146,6 +177,7 @@ export function HumanCheckScreen() {
         <div className="hc-blob -bottom-32 left-1/4 size-[460px] bg-[#38e8ff] [animation-delay:-9s]" />
         <div className="hc-blob -right-16 -bottom-24 size-[300px] bg-[#ffb347] [animation-delay:-3s]" />
       </div>
+      {phase === "won" ? <Confetti /> : null}
       <div className="relative flex min-h-dvh items-center justify-center px-4 py-8">
         <div role="dialog" aria-modal="true" aria-labelledby="human-check-title" aria-describedby="human-check-prompt" className="hc-glass flex w-full max-w-[540px] flex-col gap-5 p-5 sm:p-7">
           <div className="flex items-baseline gap-3">
@@ -166,15 +198,35 @@ export function HumanCheckScreen() {
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="hc-title font-display text-xl font-bold tracking-title">{label.title}</div>
-                <div className="hc-chip font-mono text-[13px]">
-                  <Clock startedAt={startedAt} running={playing} />
-                </div>
+                {phase === "guide" ? null : (
+                  <div className="hc-chip font-mono text-[13px]">
+                    <Clock key={round} startedAt={startedAt} running={playing} />
+                  </div>
+                )}
               </div>
-              <div className="flex flex-col gap-1 text-[13px]">
-                <p className="m-0 font-semibold text-fg">{label.goal(challenge.spec)}</p>
-                <p className="m-0 text-muted">{label.howTo}</p>
-              </div>
-              <Game key={`${challenge.id}:${round}`} spec={challenge.spec} active={playing} onMove={onMove} onWin={() => void submit()} onStuck={() => setPhase("stuck")} />
+              {phase === "guide" ? (
+                <Walkthrough
+                  key={challenge.id}
+                  spec={challenge.spec}
+                  first
+                  onDone={() => {
+                    markGuideSeen(challenge.spec.kind);
+                    begin();
+                  }}
+                />
+              ) : (
+                <>
+                  {explaining ? <Walkthrough spec={challenge.spec} first={false} onDone={() => setHelp(false)} /> : null}
+                  {/* the board stays mounted behind the walkthrough: the game goes on where it was */}
+                  <div className={explaining ? "hidden" : "flex flex-col gap-4"}>
+                    <div className="flex flex-col gap-1 text-[13px]">
+                      <p className="m-0 font-semibold text-fg">{label.goal(challenge.spec)}</p>
+                      <p className="m-0 text-muted">{label.howTo}</p>
+                    </div>
+                    <Game key={`${challenge.id}:${round}`} spec={challenge.spec} active={playing && !help} onMove={onMove} onWin={() => onEnd(true)} onStuck={() => onEnd(false)} />
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             <div className="hc-board flex aspect-square w-full max-w-[380px] items-center justify-center self-center text-sm text-muted">
@@ -194,12 +246,17 @@ export function HumanCheckScreen() {
               <button type="button" className="hc-btn hc-btn-candy" onClick={() => void deal()}>
                 New game
               </button>
-            ) : (
-              <button type="button" className="hc-btn hc-btn-candy" disabled={!challenge || phase === "checking" || phase === "won" || phase === "loading"} onClick={begin}>
+            ) : phase === "guide" || explaining ? null : (
+              <button type="button" className="hc-btn hc-btn-candy" disabled={!challenge || locked} onClick={begin}>
                 Restart
               </button>
             )}
-            <button type="button" className="hc-btn hc-btn-glass" disabled={phase === "checking" || phase === "won" || phase === "loading"} onClick={() => void deal(kind)}>
+            {playing && !help ? (
+              <button type="button" className="hc-btn hc-btn-glass" onClick={() => setHelp(true)}>
+                How to play
+              </button>
+            ) : null}
+            <button type="button" className="hc-btn hc-btn-glass" disabled={locked} onClick={() => void deal(kind)}>
               Another game
             </button>
           </div>

@@ -104,15 +104,18 @@ export function humanTimes(count: number, seed = "times", gap?: number): number[
 
 export const ALL_DIRS = DIRS;
 
-/** Greedy Sweet swap: the swap with the best immediate score, until the target or the swaps run out. */
+/** Sweet swap as a person plays it: the swap that bursts most sweets at once (then the lowest one), blind to the drops. */
 export function playSweets(spec: GameSpec): { moves: number[]; score: number } {
   let s = newSweets(spec.seed, spec.size);
   const moves: number[] = [];
   while (s.score < spec.target && s.moves < spec.scramble) {
-    let best: { m: number; score: number } | null = null;
+    let best: { m: number; value: number } | null = null;
     for (let m = 0; m < spec.size * spec.size * 2; m++) {
       const next = swapSweets(s, m);
-      if (next && (!best || next.state.score > best.score)) best = { m, score: next.state.score };
+      if (!next) continue;
+      const burst = next.steps[0]!.cleared;
+      const value = burst.length * 100 + Math.max(...burst);
+      if (!best || value > best.value) best = { m, value };
     }
     if (!best) break;
     s = swapSweets(s, best.m)!.state;

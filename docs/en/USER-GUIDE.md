@@ -81,6 +81,14 @@ docker run -p 3000:3000 --env-file .env -v savd-data:/app/data savd-ads
 
 ## Step 2. Create the first admin and sign in
 
+**Security check first.** Before any page opens — the sign-in and setup pages included — the browser shows **Win a game to *unlock***: a random minigame (2048 half the time, otherwise a slide puzzle or lights out) that keeps automated visitors out.
+
+1. Read the goal under the game's name (for example *Reach the 512 tile*, *Put the tiles back in order* or *Switch every light off*). 2048 plays with the arrow keys, WASD or a swipe; the slide puzzle and lights out with clicks or taps (the slide puzzle also with the arrow keys).
+2. Play until the goal is reached. The server replays your moves and checks the timing; a win shows *Unlocked — opening the page…* and the page you asked for loads.
+3. **Restart** plays the same game again from the start, **Another game** deals a different kind. A game that is too fast, incomplete or older than 30 minutes is refused: play a new one.
+
+A win lasts `HUMAN_CHECK_HOURS` (12 hours by default) in that browser. Opening the developer tools or changing the game's page reloads it with a new game (`HUMAN_CHECK_ANTI_TAMPER`). The administrator chooses how hard it is with `HUMAN_CHECK_DIFFICULTY` (`easy`, `normal`, `hard`) or turns it off with `HUMAN_CHECK=off`.
+
 **First run.** While nobody has an account, every page opens **Create the first admin**:
 
 1. Find the one-time setup code in the server log. The terminal running the application prints a line like `No users yet. Open /setup and enter this one-time setup code to create the first admin: ABCD-EFGH-…`. If `AUTH_SETUP_TOKEN` is set in `.env`, its value is the code instead.
@@ -762,6 +770,8 @@ The dashboard works in the phone's browser, with nothing to install: open the sa
 
 | Banner or symptom | What to do |
 |------------------------------|----------------------------------------------------------------|
+| Every page opens **Win a game to unlock** | The security check (Step 2): win the game once in this browser. Ask the administrator about `HUMAN_CHECK_DIFFICULTY` or `HUMAN_CHECK=off`. |
+| The game page reloads by itself | The developer tools were opened or the page was changed (`HUMAN_CHECK_ANTI_TAMPER`); close them and play the new game. |
 | Every page opens **Create the first admin** | Nobody has an account yet: use the setup code from the server log or `AUTH_SETUP_TOKEN` (Step 2). |
 | *That setup code is not correct* | The code changes when the server restarts without `AUTH_SETUP_TOKEN`; copy the latest one from the log, or set `AUTH_SETUP_TOKEN`. |
 | *Email or password is incorrect* / the account is locked | Check the email; after 5 failures wait 15 minutes, or ask an admin for a password reset link (Step 25). |

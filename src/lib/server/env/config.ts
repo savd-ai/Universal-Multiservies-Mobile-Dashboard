@@ -98,6 +98,17 @@ export function appConfig() {
   };
 }
 
+/** The minigame that unlocks the dashboard once per session (see ../human-check). */
+export function humanCheckConfig() {
+  const d = raw("HUMAN_CHECK_DIFFICULTY")?.toLowerCase();
+  return {
+    enabled: env.bool("HUMAN_CHECK", true),
+    difficulty: (d === "easy" || d === "hard" ? d : "normal") as "easy" | "normal" | "hard",
+    hours: env.int("HUMAN_CHECK_HOURS", 12, 1, 24 * 90),
+    antiTamper: env.bool("HUMAN_CHECK_ANTI_TAMPER", true),
+  };
+}
+
 export function authConfig() {
   const require2fa = raw("AUTH_REQUIRE_2FA")?.toLowerCase();
   return {

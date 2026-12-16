@@ -21,6 +21,8 @@ const RULES: { methods: string[]; path: RegExp; policy: ApiPolicy }[] = [
   { methods: ANY, path: /^\/api\/cron\//, policy: { kind: "cron" } },
   // any signed-in user: their own profile, password, 2FA and sessions
   { methods: ANY, path: /^\/api\/me(\/|$)/, policy: { kind: "session" } },
+  // the minigame every visitor wins before anything else answers (see http/api.ts and ../human-check)
+  { methods: ["POST"], path: /^\/api\/human-check(\/verify)?$/, policy: PUBLIC },
 
   // administration
   { methods: ANY, path: /^\/api\/admin\/users(\/|$)/, policy: P("users.manage") },

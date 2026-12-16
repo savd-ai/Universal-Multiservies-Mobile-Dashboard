@@ -80,6 +80,8 @@ export interface GlobalStore {
   authTokens: Collection<AuthTokenRecord>;
   plugins: Collection<StoredPlugin>;
   scheduler: Singleton<SchedulerState>;
+  /** the key that signs human-check passes (created on first use) */
+  humanCheck: Singleton<{ key: string | null }>;
   audit: AppendLog<AuditEntry>;
 }
 
@@ -93,6 +95,7 @@ export function getGlobalStore(): GlobalStore {
       authTokens: new Collection<AuthTokenRecord>(d, "auth-tokens"),
       plugins: new Collection<StoredPlugin>(d, "plugins"),
       scheduler: new Singleton<SchedulerState>(d, "scheduler", () => ({ lastRunAt: null, lastDigest: {} })),
+      humanCheck: new Singleton<{ key: string | null }>(d, "human-check", () => ({ key: null })),
       audit: new AppendLog<AuditEntry>(d, "audit"),
     };
   });

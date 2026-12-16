@@ -41,6 +41,7 @@ export default defineConfig({
       DEV_MOCK_PLATFORM: "true",
       PLUGINS_ALLOW_PRIVATE_NETWORK: "true",
       AUTH_MODE: "required",
+      HUMAN_CHECK: "off",
       // fake secrets: the redaction tests assert these never appear in any response
       AUTH_SETUP_TOKEN: "e2e-fake-setup-token-4Lp8",
       GOOGLE_ADS_DEVELOPER_TOKEN: "e2e-fake-developer-token-7Q2x",

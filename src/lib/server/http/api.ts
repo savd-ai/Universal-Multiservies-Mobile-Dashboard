@@ -8,6 +8,7 @@ import { policyFor } from "../auth/policy";
 import { principalFromRequest, requestedAccount, scopeFor } from "../auth/principal";
 import { SecretsDisabledError } from "../crypto/secrets";
 import { appConfig, env } from "../env/config";
+import { humanCheckDue, humanCheckExempt } from "../human-check/service";
 import { log } from "../log";
 import { ANONYMOUS_PRINCIPAL, runWithScope, SYSTEM_PRINCIPAL, type Principal } from "../scope";
 import { AppError } from "./errors";
@@ -52,6 +53,10 @@ export function route<B extends z.ZodType | undefined = undefined, Q extends z.Z
       const client = clientKey(req, appConfig().trustProxy);
       const url = new URL(req.url);
       if (req.method !== "GET" && req.method !== "HEAD" && !opts.allowCrossSite) csrfCheck(req);
+      // nothing answers (sign-in included) until this browser has won the human-check minigame (HUMAN_CHECK)
+      if (!humanCheckExempt(url.pathname) && (await humanCheckDue(req.headers.get("cookie"), req.headers.get("user-agent")))) {
+        throw new AppError("FORBIDDEN", "Win the game on the page to continue", { reason: "human_check_required" });
+      }
       const principal = await authorize(req, url.pathname);
       if (opts.rateLimit) {
         const rl = takeToken(`${opts.rateLimit.key}:${principal.userId ?? client}`, opts.rateLimit.perMinute, opts.rateLimit.burst);

@@ -36,6 +36,13 @@ function sessionExpired(): void {
   hardNavigate(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
 }
 
+/** A 403 "human_check_required": the session hasn't won the minigame yet (or it ran out) — reload to show it. */
+function humanCheckRequired(): void {
+  if (typeof window === "undefined" || redirecting) return;
+  redirecting = true;
+  window.location.reload();
+}
+
 /** The account switcher sets this; every request carries it as x-savd-account. */
 export function setActiveAccount(id: string | null): void {
   activeAccount = id;
@@ -76,6 +83,7 @@ export async function request<T = unknown>(path: string, opts: RequestOptions<T>
   if (!res.ok) {
     const e = (json as { error?: { code?: string; message?: string; details?: unknown; retryAfterSec?: number } } | null)?.error;
     if (res.status === 401 && !path.startsWith("/api/auth/")) sessionExpired();
+    if (res.status === 403 && (e?.details as { reason?: string } | undefined)?.reason === "human_check_required") humanCheckRequired();
     throw new ApiError(res.status, e?.code ?? `HTTP_${res.status}`, e?.message ?? res.statusText, e?.details, e?.retryAfterSec);
   }
   if (opts.schema) {

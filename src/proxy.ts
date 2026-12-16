@@ -5,10 +5,28 @@ import { NextResponse, type NextRequest } from "next/server";
 //    with 503). /api/cron/* authenticates with CRON_SECRET and /api/health stays open for load balancers.
 // 2. Sign-in: pages without a session cookie go to /login (an optimistic check — layouts and every API route
 //    validate the session itself). Skipped when AUTH_MODE=off.
-// 3. Passes the page path on to layouts (x-savd-path) so they can send people back after signing in.
+// 3. Human check (HUMAN_CHECK, default on): a page request without an unexpired pass cookie is rewritten to
+//    /human-check — the minigame — before sign-in or anything else renders. This is a quick look at the cookie; its
+//    signature is checked by the layouts and by every API route (src/lib/server/human-check).
+// 4. Passes the page path on to layouts (x-savd-path) so they can send people back after signing in.
 
 const SESSION_COOKIE = "savd-session";
 const PUBLIC_PAGES = /^\/(login|setup|invite)(\/|$)/;
+const HUMAN_COOKIE = "savd-human";
+const HUMAN_PAGE = "/human-check";
+
+/** Whether the human-check pass cookie is present and unexpired (exp.nonce.signature; the signature is checked later). */
+export function humanPassLooksValid(value: string | undefined, nowMs = Date.now()): boolean {
+  const m = value?.match(/^(\d{10,15})\.[\w-]{4,64}\.[\w-]{20,128}$/);
+  return !!m && Number(m[1]) > nowMs;
+}
+
+/** Same reading as humanCheckConfig().enabled (env.bool with default on), so the proxy and the pages agree. */
+function humanCheckOn(): boolean {
+  const v = process.env.HUMAN_CHECK?.trim().replace(/^["']|["']$/g, "").toLowerCase();
+  if (!v) return true;
+  return v === "1" || v === "true" || v === "yes" || v === "on";
+}
 
 function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -43,6 +61,12 @@ export function proxy(request: NextRequest) {
   if (blocked) return blocked;
   const { pathname, search } = request.nextUrl;
   const isApi = pathname.startsWith("/api/");
+  if (!isApi && humanCheckOn() && !humanPassLooksValid(request.cookies.get(HUMAN_COOKIE)?.value)) {
+    const url = request.nextUrl.clone();
+    url.pathname = HUMAN_PAGE;
+    url.search = "";
+    return NextResponse.rewrite(url);
+  }
   const authOff = process.env.AUTH_MODE?.trim().toLowerCase() === "off";
   if (!isApi && !authOff && !PUBLIC_PAGES.test(pathname) && !request.cookies.get(SESSION_COOKIE)?.value) {
     const url = request.nextUrl.clone();

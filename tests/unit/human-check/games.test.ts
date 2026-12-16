@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import {
+  GAME_TABLE,
+  lightsSolved,
+  maxTile,
+  move2048,
+  new2048,
+  newLights,
+  newSlide,
+  pressLight,
+  slideAt,
+  slideSolved,
+  specFor,
+  type GameSpec,
+} from "@/lib/domain/human-check/games";
+import { MIN_GAP_MS, verifyAttempt } from "@/lib/domain/human-check/verify";
+import { humanTimes, play2048, solveLights, solveSlide } from "./solvers";
+
+// The human-check games are deterministic from their seed (the browser and the server must agree move for move),
+// and verifyAttempt only accepts a replayed win with human timing.
+
+describe("2048", () => {
+  it("deals the same board from the same seed and a different one from another", () => {
+    expect(new2048("seed-a").cells).toEqual(new2048("seed-a").cells);
+    expect(new2048("seed-a").cells.filter(Boolean)).toHaveLength(2);
+    const boards = new Set(["a", "b", "c", "d", "e"].map((s) => new2048(s).cells.join()));
+    expect(boards.size).toBeGreaterThan(1);
+  });
+
+  it("slides, merges once per pair, scores the merges and spawns one tile", () => {
+    const s = { seed: "x", size: 4, cells: [2, 2, 2, 2, 4, 0, 4, 0, 0, 0, 0, 0, 8, 8, 16, 0], score: 0, spawns: 0 };
+    const { state, moved, gained } = move2048(s, "L");
+    expect(moved).toBe(true);
+    expect(state.cells.slice(0, 4)).toEqual([4, 4, 0, 0]);
+    expect(state.cells.slice(12, 16).slice(0, 2)).toEqual([16, 16]);
+    expect(gained).toBe(4 + 4 + 8 + 16);
+    expect(state.score).toBe(32);
+    expect(state.cells.filter(Boolean).length).toBe(s.cells.filter(Boolean).length - 4 + 1);
+  });
+
+  it("does nothing (and spawns nothing) when no tile can move", () => {
+    const s = { seed: "x", size: 2, cells: [2, 4, 4, 2], score: 0, spawns: 0 };
+    for (const d of ["U", "D", "L", "R"] as const) expect(move2048(s, d)).toEqual({ state: s, moved: false, gained: 0 });
+  });
+});
+
+describe("slide puzzle and lights out", () => {
+  it("shuffles into a solvable, unsolved position", () => {
+    const spec = { ...specFor("slide", "slide-seed", "easy"), scramble: 12 };
+    const start = newSlide(spec.seed, spec.size, spec.scramble);
+    expect(slideSolved(start)).toBe(false);
+    let s = start;
+    for (const cell of solveSlide(spec)) s = slideAt(s, cell)!;
+    expect(slideSolved(s)).toBe(true);
+  });
+
+  it("only slides tiles next to the gap", () => {
+    const s = { size: 3, tiles: [1, 2, 3, 4, 5, 6, 7, 8, 0] };
+    expect(slideAt(s, 0)).toBeNull();
+    expect(slideAt(s, 7)!.tiles).toEqual([1, 2, 3, 4, 5, 6, 7, 0, 8]);
+  });
+
+  it("scrambles lights from a dark board so they can always be switched off", () => {
+    for (const seed of ["l1", "l2", "l3"]) {
+      const spec = specFor("lights", seed, "normal");
+      let s = newLights(spec.seed, spec.size, spec.scramble);
+      expect(lightsSolved(s)).toBe(false);
+      for (const cell of solveLights(spec)) s = pressLight(s, cell)!;
+      expect(lightsSolved(s)).toBe(true);
+    }
+  });
+
+  it("asks for more at each difficulty", () => {
+    expect(GAME_TABLE.easy["2048"].target).toBeLessThan(GAME_TABLE.normal["2048"].target);
+    expect(GAME_TABLE.normal["2048"].target).toBeLessThan(GAME_TABLE.hard["2048"].target);
+    expect(GAME_TABLE.normal["2048"].target).toBe(512);
+  });
+});
+
+describe("verifyAttempt", () => {
+  const small2048: GameSpec = { ...specFor("2048", "verify-seed", "easy"), target: 64, minSeconds: 5 };
+  const won = play2048(small2048);
+
+  it("accepts a replayed win with human timing", () => {
+    expect(won.best).toBeGreaterThanOrEqual(64);
+    const times = humanTimes(won.moves.length);
+    const v = verifyAttempt(small2048, { moves: won.moves, times }, times.at(-1)! + 500);
+    expect(v).toMatchObject({ ok: true, moves: won.moves.length, result: 64 });
+  });
+
+  it("replays instead of trusting: a short record doesn't reach the goal", () => {
+    const moves = won.moves.slice(0, 10);
+    const v = verifyAttempt(small2048, { moves, times: humanTimes(moves.length) }, 60_000);
+    expect(v).toMatchObject({ ok: false, reason: "not_finished" });
+    expect(maxTile(new2048(small2048.seed))).toBeLessThan(64);
+  });
+
+  it("refuses impossible moves, mismatched records and out-of-order times", () => {
+    const lights = specFor("lights", "v-lights", "easy");
+    const press = solveLights(lights);
+    expect(verifyAttempt(lights, { moves: [...press, 99], times: humanTimes(press.length + 1) }, 1e7)).toMatchObject({ ok: false, reason: "bad_input" });
+    expect(verifyAttempt(lights, { moves: press, times: humanTimes(press.length - 1) }, 1e7)).toMatchObject({ ok: false, reason: "bad_input" });
+    expect(verifyAttempt(small2048, { moves: ["U", "X"], times: [1000, 1300] }, 1e7)).toMatchObject({ ok: false, reason: "bad_input" });
+    const times = humanTimes(won.moves.length).reverse();
+    expect(verifyAttempt(small2048, { moves: won.moves, times }, 1e7)).toMatchObject({ ok: false, reason: "bad_input" });
+  });
+
+  it("refuses wins faster than a person, machine-regular timing and more time than has passed", () => {
+    const fast = humanTimes(won.moves.length, "fast", MIN_GAP_MS - 10);
+    expect(verifyAttempt({ ...small2048, minSeconds: 0 }, { moves: won.moves, times: fast }, 1e7)).toMatchObject({ ok: false, reason: "too_fast" });
+    const quick = humanTimes(won.moves.length);
+    expect(verifyAttempt({ ...small2048, minSeconds: 3600 }, { moves: won.moves, times: quick }, 1e7)).toMatchObject({ ok: false, reason: "too_fast" });
+    const metronome = humanTimes(won.moves.length, "robot", 250);
+    expect(verifyAttempt(small2048, { moves: won.moves, times: metronome }, 1e7)).toMatchObject({ ok: false, reason: "robotic" });
+    const times = humanTimes(won.moves.length);
+    expect(verifyAttempt(small2048, { moves: won.moves, times }, times.at(-1)! - 10_000)).toMatchObject({ ok: false, reason: "time_mismatch" });
+  });
+});

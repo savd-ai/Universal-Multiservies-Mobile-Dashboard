@@ -25,6 +25,8 @@ export default defineConfig({
       STORE_DRIVER: "memory",
       // unit tests call services and route handlers directly; auth tests switch this to "required"
       AUTH_MODE: "off",
+      // the minigame gate is tested on its own (tests/unit/human-check); other suites run without it
+      HUMAN_CHECK: "off",
     },
   },
 });

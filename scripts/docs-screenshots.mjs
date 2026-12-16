@@ -33,6 +33,7 @@ const env = {
   DEV_MOCK_PLATFORM: "true",
   ALERTS_SCHEDULER_ENABLED: "false",
   AUTH_MODE: "required",
+  HUMAN_CHECK: "off",
   AUTH_SETUP_TOKEN: setupCode,
   ...(hasEnvFile ? { DASHBOARD_FORCE_DEMO: "true" } : {}),
 };

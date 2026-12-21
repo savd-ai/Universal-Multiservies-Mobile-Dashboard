@@ -102,7 +102,7 @@ export function appConfig() {
 export function humanCheckConfig() {
   const d = raw("HUMAN_CHECK_DIFFICULTY")?.toLowerCase();
   return {
-    enabled: env.bool("HUMAN_CHECK", true),
+    enabled: env.bool("HUMAN_CHECK", false),
     difficulty: (d === "easy" || d === "hard" ? d : "normal") as "easy" | "normal" | "hard",
     hours: env.int("HUMAN_CHECK_HOURS", 12, 1, 24 * 90),
     antiTamper: env.bool("HUMAN_CHECK_ANTI_TAMPER", true),

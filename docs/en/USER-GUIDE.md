@@ -81,14 +81,14 @@ docker run -p 3000:3000 --env-file .env -v savd-data:/app/data savd-ads
 
 ## Step 2. Create the first admin and sign in
 
-**Security check first.** Before any page opens — the sign-in and setup pages included — the browser shows **Win a game to *unlock***: a minigame that keeps automated visitors out. A browser's first game is always **2048**, its second **Sweet swap** (a match-three game with sweets); after that any of 2048, Sweet swap, a slide puzzle or lights out comes up.
+**Security check first (when turned on).** With `HUMAN_CHECK=on` in `.env` (it is off by default), before any page opens — the sign-in and setup pages included — the browser shows **Win a game to *unlock***: a minigame that keeps automated visitors out. A browser's first game is always **2048**, its second **Sweet swap** (a match-three game with sweets); after that any of 2048, Sweet swap, a slide puzzle or lights out comes up.
 
 1. The first time a game comes up in a browser, **How to play** opens: four short steps, each with a small board that plays by itself (**Pause** stops it). Go through them with **Next** and **Back**, then click **Start playing**, or **Skip** straight to the game. The clock starts after the walkthrough. **How to play** under the board opens it again at any time; your game waits where it was, but its clock keeps running.
 2. Read the goal under the game's name (for example *Merge tiles until one reaches 512*, *Score 1,300 points in 20 swaps*, *Put the tiles back in order* or *Switch every light off*). 2048 plays with the arrow keys, WASD or a swipe. In Sweet swap, drag a sweet onto its neighbour (or click one, then the other) to line up three or more of a kind; a swap that lines nothing up shakes and doesn't count. The slide puzzle and lights out play with clicks or taps (the slide puzzle also with the arrow keys).
 3. Play until the goal is reached. Tiles slide and merge, sweets burst and fall, lights flip; these animations are off when your device asks for reduced motion. The server replays your moves and checks the timing; a win shows *Unlocked — opening the page…* and the page you asked for loads.
 4. **Restart** plays the same game again from the start, **Another game** deals a different kind. A game that is too fast, incomplete or older than 30 minutes is refused: play a new one.
 
-A win lasts `HUMAN_CHECK_HOURS` (12 hours by default) in that browser. Opening the developer tools or changing the game's page reloads it with a new game (`HUMAN_CHECK_ANTI_TAMPER`). The administrator chooses how hard it is with `HUMAN_CHECK_DIFFICULTY` (`easy`, `normal`, `hard`) or turns it off with `HUMAN_CHECK=off`.
+A win lasts `HUMAN_CHECK_HOURS` (12 hours by default) in that browser. Opening the developer tools or changing the game's page reloads it with a new game (`HUMAN_CHECK_ANTI_TAMPER`). The administrator chooses how hard it is with `HUMAN_CHECK_DIFFICULTY` (`easy`, `normal`, `hard`) and turns it off again with `HUMAN_CHECK=off` (or by removing the line).
 
 **First run.** While nobody has an account, every page opens **Create the first admin**:
 

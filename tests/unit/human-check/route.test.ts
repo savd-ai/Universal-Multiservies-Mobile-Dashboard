@@ -132,8 +132,10 @@ describe("human check", () => {
     expect(other.challenge!.spec.kind).not.toBe("2048");
   });
 
-  it("is skipped when HUMAN_CHECK=off", async () => {
+  it("is skipped when HUMAN_CHECK=off or not set (the default)", async () => {
     vi.stubEnv("HUMAN_CHECK", "off");
+    expect((await status.GET(get("/api/status"))).status).toBe(200);
+    vi.stubEnv("HUMAN_CHECK", "");
     expect((await status.GET(get("/api/status"))).status).toBe(200);
   });
 });

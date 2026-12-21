@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 //    with 503). /api/cron/* authenticates with CRON_SECRET and /api/health stays open for load balancers.
 // 2. Sign-in: pages without a session cookie go to /login (an optimistic check — layouts and every API route
 //    validate the session itself). Skipped when AUTH_MODE=off.
-// 3. Human check (HUMAN_CHECK, default on): a page request without an unexpired pass cookie is rewritten to
+// 3. Human check (HUMAN_CHECK=on; off by default): a page request without an unexpired pass cookie is rewritten to
 //    /human-check — the minigame — before sign-in or anything else renders. This is a quick look at the cookie; its
 //    signature is checked by the layouts and by every API route (src/lib/server/human-check).
 // 4. Passes the page path on to layouts (x-savd-path) so they can send people back after signing in.
@@ -21,10 +21,10 @@ export function humanPassLooksValid(value: string | undefined, nowMs = Date.now(
   return !!m && Number(m[1]) > nowMs;
 }
 
-/** Same reading as humanCheckConfig().enabled (env.bool with default on), so the proxy and the pages agree. */
+/** Same reading as humanCheckConfig().enabled (env.bool with default off), so the proxy and the pages agree. */
 function humanCheckOn(): boolean {
   const v = process.env.HUMAN_CHECK?.trim().replace(/^["']|["']$/g, "").toLowerCase();
-  if (!v) return true;
+  if (!v) return false;
   return v === "1" || v === "true" || v === "yes" || v === "on";
 }
 

@@ -29,8 +29,10 @@ describe("proxy human check", () => {
     expect(withPass.headers.get("x-middleware-rewrite")).toBeNull();
   });
 
-  it("leaves pages alone when HUMAN_CHECK is off", () => {
+  it("leaves pages alone when HUMAN_CHECK is off or not set (the default)", () => {
     vi.stubEnv("HUMAN_CHECK", "off");
+    expect(proxy(new NextRequest("http://localhost:3000/login")).headers.get("x-middleware-rewrite")).toBeNull();
+    vi.stubEnv("HUMAN_CHECK", "");
     expect(proxy(new NextRequest("http://localhost:3000/login")).headers.get("x-middleware-rewrite")).toBeNull();
   });
 });
